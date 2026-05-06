@@ -1,0 +1,53 @@
+name: LEVEE CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  # ── Python pipeline tests ──────────────────────────────────────────────────
+  python-tests:
+    name: Python Pipeline Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install requests shapely
+
+      - name: Run pipeline tests
+        run: pytest pipelines/tests/ -v --tb=short
+
+  # ── TypeScript type check ──────────────────────────────────────────────────
+  typescript-typecheck:
+    name: TypeScript Type Check
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: logic-functions/package.json
+
+      - name: Install npm dependencies
+        working-directory: logic-functions
+        run: npm install
+
+      - name: TypeScript type check (tsc --noEmit)
+        working-directory: logic-functions
+        run: npx tsc --noEmit

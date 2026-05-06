@@ -1,0 +1,359 @@
+"""
+Pipeline 1: NHC Forecast Ingestion
+Fetches the active NHC tropical cyclone advisory and outputs a StormForecast CSV row.
+"""
+
+import csv
+import json
+import sys
+import uuid
+from datetime import datetime, timezone
+from io import StringIO
+from typing import Optional
+
+import requests
+from shapely.geometry import Point, Polygon, shape
+
+# ── Parish definitions ────────────────────────────────────────────────────────
+# Bounding box approximations (minLon, minLat, maxLon, maxLat).
+# Replace with real GeoShape polygons in Foundry.
+PARISHES = {
+    "Orleans":     {"bbox": (-90.14, 29.86, -89.93, 30.07), "fips": "22071"},
+    "Jefferson":   {"bbox": (-90.50, 29.65, -90.01, 29.97), "fips": "22051"},
+    "StBernard":   {"bbox": (-89.93, 29.75, -89.52, 30.00), "fips": "22087"},
+    "Plaquemines": {"bbox": (-90.00, 28.90, -89.52, 29.87), "fips": "22075"},
+    "StTammany":   {"bbox": (-90.10, 30.20, -89.52, 30.60), "fips": "22103"},
+}
+
+NHC_ACTIVE_URL = "https://api.nhc.noaa.gov/public/v1/products/types/TCM/locations/AT"
+NHC_GIS_BASE   = "https://www.nhc.noaa.gov/gis/forecast/archive"
+REQUEST_TIMEOUT = 15  # seconds
+
+# Surge probability thresholds
+CATEGORY_THRESHOLDS = {
+    "HIGH":    0.60,
+    "MEDIUM":  0.40,
+    "LOW":     0.20,
+    "MINIMAL": 0.00,
+}
+
+CSV_COLUMNS = [
+    "forecastId", "issuedAt", "stormName", "hoursToLandfall",
+    "trackLandfallParishId", "maxWindsMph",
+    "surgeProb_Orleans", "surgeProb_Jefferson", "surgeProb_StBernard",
+    "surgeProb_Plaquemines", "surgeProb_StTammany",
+    "nhcForecastUrl",
+]
+
+
+# ── Parish geometry helpers ───────────────────────────────────────────────────
+
+def _parish_polygon(name: str) -> Polygon:
+    minLon, minLat, maxLon, maxLat = PARISHES[name]["bbox"]
+    return Polygon([
+        (minLon, minLat), (maxLon, minLat),
+        (maxLon, maxLat), (minLon, maxLat),
+        (minLon, minLat),
+    ])
+
+
+def _parish_centroid(name: str) -> Point:
+    return _parish_polygon(name).centroid
+
+
+# ── Surge probability calculation ─────────────────────────────────────────────
+
+def compute_surge_probabilities(cone_geojson: dict) -> dict[str, float]:
+    """
+    Intersects each parish with the NHC cone polygon and returns a
+    probability value (0.0–1.0) per parish.
+
+    The NHC cone GeoJSON contains nested probability contours encoded as
+    separate features with a 'probability' property (e.g. 5, 10, 20, 40, 60).
+    We find the highest contour whose polygon contains each parish centroid.
+
+    If the GeoJSON has no probability contours, falls back to a binary
+    containment check against the outer cone (probability = 0.5 if inside,
+    0.0 if outside).
+    """
+    features = cone_geojson.get("features", [])
+
+    # Build list of (probability_float, shapely_shape) sorted descending
+    prob_contours: list[tuple[float, object]] = []
+    for feat in features:
+        props = feat.get("properties") or {}
+        raw = props.get("probability") or props.get("PROBABILITY") or props.get("prob")
+        geom = feat.get("geometry")
+        if raw is not None and geom:
+            try:
+                prob_contours.append((float(raw) / 100.0, shape(geom)))
+            except (ValueError, TypeError, AttributeError):
+                continue
+
+    prob_contours.sort(key=lambda x: x[0], reverse=True)
+
+    # Outer cone fallback — only use features that have NO probability field.
+    # Features with a probability field (even if malformed) are probability
+    # contours and must not be double-counted as structural outer bounds.
+    outer_cone = None
+    for feat in features:
+        props = feat.get("properties") or {}
+        has_prob_field = any(k in props for k in ("probability", "PROBABILITY", "prob"))
+        if has_prob_field:
+            continue
+        geom = feat.get("geometry")
+        if geom and geom.get("type") in ("Polygon", "MultiPolygon"):
+            try:
+                outer_cone = shape(geom)
+                break
+            except Exception:
+                continue
+
+    results: dict[str, float] = {}
+    for parish_name in PARISHES:
+        centroid = _parish_centroid(parish_name)
+
+        if prob_contours:
+            # Highest contour that contains this centroid
+            assigned = 0.0
+            for prob, geom in prob_contours:
+                try:
+                    if geom.contains(centroid):
+                        assigned = prob
+                        break
+                except Exception:
+                    continue
+            results[parish_name] = assigned
+        elif outer_cone is not None:
+            try:
+                results[parish_name] = 0.5 if outer_cone.contains(centroid) else 0.0
+            except Exception:
+                results[parish_name] = 0.0
+        else:
+            results[parish_name] = 0.0
+
+    return results
+
+
+def probability_to_category(prob: float) -> str:
+    if prob >= CATEGORY_THRESHOLDS["HIGH"]:
+        return "HIGH"
+    if prob >= CATEGORY_THRESHOLDS["MEDIUM"]:
+        return "MEDIUM"
+    if prob >= CATEGORY_THRESHOLDS["LOW"]:
+        return "LOW"
+    return "MINIMAL"
+
+
+# ── Landfall helpers ──────────────────────────────────────────────────────────
+
+def hours_to_landfall(landfall_iso: str, issued_at: datetime) -> int:
+    """Returns hours from issued_at to the projected landfall timestamp."""
+    landfall_dt = datetime.fromisoformat(landfall_iso.replace("Z", "+00:00"))
+    if landfall_dt.tzinfo is None:
+        landfall_dt = landfall_dt.replace(tzinfo=timezone.utc)
+    issued_utc = issued_at.replace(tzinfo=timezone.utc) if issued_at.tzinfo is None else issued_at
+    delta = landfall_dt - issued_utc
+    return max(0, int(delta.total_seconds() / 3600))
+
+
+def nearest_parish(lon: float, lat: float) -> str:
+    """Returns the parish name whose centroid is closest to (lon, lat)."""
+    point = Point(lon, lat)
+    return min(
+        PARISHES.keys(),
+        key=lambda p: _parish_centroid(p).distance(point),
+    )
+
+
+# ── NHC API fetch ─────────────────────────────────────────────────────────────
+
+def fetch_active_storm() -> Optional[dict]:
+    """
+    Calls the NHC public API for the latest Atlantic Tropical Cyclone Message.
+    Returns the first active product dict, or None if no storm is active.
+    Raises NHCFetchError on network or parse failure.
+    """
+    try:
+        resp = requests.get(NHC_ACTIVE_URL, timeout=REQUEST_TIMEOUT)
+        resp.raise_for_status()
+    except requests.exceptions.Timeout:
+        raise NHCFetchError(
+            f"NHC API timed out after {REQUEST_TIMEOUT}s. "
+            "Check network connectivity or retry in 60 seconds."
+        )
+    except requests.exceptions.RequestException as exc:
+        raise NHCFetchError(f"NHC API request failed: {exc}")
+
+    try:
+        data = resp.json()
+    except json.JSONDecodeError as exc:
+        raise NHCFetchError(f"NHC API returned non-JSON response: {exc}")
+
+    products = data.get("products") or data.get("items") or []
+    if not products:
+        return None
+    return products[0]
+
+
+def fetch_cone_geojson(storm_id: str, advisory_number: str) -> dict:
+    """
+    Fetches the NHC 5-day forecast cone GeoJSON for a given storm.
+    storm_id example: 'al092023', advisory_number example: '15'
+    """
+    padded = advisory_number.zfill(3)
+    url = f"{NHC_GIS_BASE}/{storm_id.lower()}-{padded}_5day_pgn.json"
+    try:
+        resp = requests.get(url, timeout=REQUEST_TIMEOUT)
+        resp.raise_for_status()
+    except requests.exceptions.Timeout:
+        raise NHCFetchError(
+            f"NHC cone GeoJSON timed out after {REQUEST_TIMEOUT}s — retry in 60 seconds."
+        )
+    except requests.exceptions.RequestException as exc:
+        raise NHCFetchError(f"NHC cone GeoJSON fetch failed: {exc}")
+
+    try:
+        return resp.json()
+    except json.JSONDecodeError as exc:
+        raise NHCFetchError(f"NHC cone GeoJSON is not valid JSON: {exc}")
+
+
+# ── Baseline row ──────────────────────────────────────────────────────────────
+
+def build_baseline_row(issued_at: datetime) -> dict:
+    """Returned when no active storm is present."""
+    return {
+        "forecastId":            str(uuid.uuid4()),
+        "issuedAt":              issued_at.isoformat(),
+        "stormName":             "No Active Storm",
+        "hoursToLandfall":       -1,
+        "trackLandfallParishId": "",
+        "maxWindsMph":           0,
+        "surgeProb_Orleans":     0.0,
+        "surgeProb_Jefferson":   0.0,
+        "surgeProb_StBernard":   0.0,
+        "surgeProb_Plaquemines": 0.0,
+        "surgeProb_StTammany":   0.0,
+        "nhcForecastUrl":        "",
+    }
+
+
+# ── Main pipeline function ────────────────────────────────────────────────────
+
+def run_pipeline(out: StringIO = None) -> dict:
+    """
+    Executes the full NHC ingestion pipeline.
+
+    Returns the output row as a dict and writes a CSV row to `out` if provided.
+    Raises NHCFetchError for unrecoverable API failures.
+    """
+    now = datetime.now(timezone.utc)
+
+    # 1. Fetch active storm
+    try:
+        product = fetch_active_storm()
+    except NHCFetchError:
+        raise
+
+    if product is None:
+        row = build_baseline_row(now)
+        _write_csv(row, out)
+        return row
+
+    # 2. Extract top-level fields from the advisory product
+    storm_name       = product.get("name") or product.get("stormName") or "Unknown"
+    storm_id         = product.get("id") or product.get("stormId") or ""
+    advisory_number  = str(product.get("advisoryNumber") or product.get("number") or "1")
+    issued_str       = product.get("issuedAt") or product.get("issueTime") or now.isoformat()
+    max_winds        = int(product.get("maxWindsMph") or product.get("maxSustainedWind") or 0)
+    forecast_url     = product.get("url") or product.get("forecastUrl") or NHC_ACTIVE_URL
+
+    try:
+        issued_at = datetime.fromisoformat(issued_str.replace("Z", "+00:00"))
+    except (ValueError, AttributeError):
+        issued_at = now
+
+    # 3. Fetch cone GeoJSON
+    try:
+        cone_geojson = fetch_cone_geojson(storm_id, advisory_number)
+    except NHCFetchError as exc:
+        # Degraded mode: record what we have, zero out surge probabilities
+        print(f"WARNING: Could not fetch cone GeoJSON: {exc}", file=sys.stderr)
+        cone_geojson = {"features": []}
+
+    # Validate basic GeoJSON structure
+    if not isinstance(cone_geojson, dict) or "features" not in cone_geojson:
+        print("WARNING: Malformed cone GeoJSON — surge probabilities set to 0.", file=sys.stderr)
+        cone_geojson = {"features": []}
+
+    # 4. Compute surge probabilities
+    surge_probs = compute_surge_probabilities(cone_geojson)
+
+    # 5. Determine landfall parish from forecast track points
+    landfall_parish = ""
+    landfall_hours  = -1
+    for feat in cone_geojson.get("features", []):
+        props = feat.get("properties") or {}
+        geom  = feat.get("geometry") or {}
+        # Look for a track point marked as landfall
+        if geom.get("type") == "Point" and (
+            props.get("type") == "LANDFALL"
+            or props.get("isLandfall")
+            or "landfall" in str(props.get("label", "")).lower()
+        ):
+            coords = geom.get("coordinates", [])
+            if len(coords) >= 2:
+                landfall_parish = nearest_parish(coords[0], coords[1])
+            landfall_time_str = props.get("validTime") or props.get("dtg") or ""
+            if landfall_time_str:
+                try:
+                    landfall_hours = hours_to_landfall(landfall_time_str, issued_at)
+                except (ValueError, TypeError):
+                    pass
+            break
+
+    # 6. Assemble output row
+    row = {
+        "forecastId":            str(uuid.uuid4()),
+        "issuedAt":              issued_at.isoformat(),
+        "stormName":             storm_name,
+        "hoursToLandfall":       landfall_hours,
+        "trackLandfallParishId": landfall_parish,
+        "maxWindsMph":           max_winds,
+        "surgeProb_Orleans":     surge_probs.get("Orleans", 0.0),
+        "surgeProb_Jefferson":   surge_probs.get("Jefferson", 0.0),
+        "surgeProb_StBernard":   surge_probs.get("StBernard", 0.0),
+        "surgeProb_Plaquemines": surge_probs.get("Plaquemines", 0.0),
+        "surgeProb_StTammany":   surge_probs.get("StTammany", 0.0),
+        "nhcForecastUrl":        forecast_url,
+    }
+
+    _write_csv(row, out)
+    return row
+
+
+def _write_csv(row: dict, out: Optional[StringIO]) -> None:
+    if out is None:
+        out = sys.stdout
+    writer = csv.DictWriter(out, fieldnames=CSV_COLUMNS, lineterminator="\n")
+    if hasattr(out, "tell") and out.tell() == 0:
+        writer.writeheader()
+    writer.writerow(row)
+
+
+# ── Custom exception ──────────────────────────────────────────────────────────
+
+class NHCFetchError(Exception):
+    """Raised when the NHC API cannot be reached or returns unusable data."""
+
+
+# ── CLI entrypoint ────────────────────────────────────────────────────────────
+
+if __name__ == "__main__":
+    try:
+        result = run_pipeline()
+        print(f"Pipeline completed. Storm: {result['stormName']}", file=sys.stderr)
+    except NHCFetchError as exc:
+        print(f"FATAL: {exc}", file=sys.stderr)
+        sys.exit(1)
