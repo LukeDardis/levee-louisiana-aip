@@ -8,7 +8,7 @@
 ![Platform](https://img.shields.io/badge/Platform-Palantir%20AIP%20%2F%20Foundry-purple)
 ![Domain](https://img.shields.io/badge/Domain-FEMA%20%2F%20DHS%20%2F%20GOHSEP-red)
 
-[Demo video — coming soon] &nbsp;|&nbsp; [Figma companion design — link]
+[Demo video — coming soon] &nbsp;|&nbsp; [Workshop spec](portfolio/WORKSHOP_SPEC.md) &nbsp;|&nbsp; [Action types](portfolio/ACTION_TYPES.md)
 
 ---
 
@@ -365,7 +365,7 @@ levee-louisiana-aip/
 │   ├── parish_risk_score.ts       4-factor composite risk score (40/25/20/15 weights)
 │   ├── compounding_storm_flag.ts  90-day prior-storm compounding risk detector
 │   ├── katrina_benchmark.ts       Surge comparison + rescue projection vs. 2005 baseline
-│   ├── tests/                   54 unit tests · all math pre-verified
+│   ├── tests/                   98 unit tests · all math pre-verified
 │   └── LOGIC_FUNCTIONS.md       Full function documentation
 │
 ├── ontology/
@@ -379,6 +379,8 @@ levee-louisiana-aip/
 ├── .github/workflows/test.yml   CI: pytest (Python 3.12) + tsc --noEmit (Node 20) on push to main
 ├── data/                        Pipeline outputs (gitignored)
 └── portfolio/                   Palantir portfolio artifacts
+    ├── WORKSHOP_SPEC.md           Workshop layout, panel bindings, pipeline schedules
+    └── ACTION_TYPES.md            AssetDeploymentOrder + 2 supporting action type definitions
 ```
 
 ---

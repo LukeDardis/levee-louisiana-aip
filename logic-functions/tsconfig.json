@@ -4,6 +4,7 @@
     "module": "commonjs",
     "lib": ["ES2020"],
     "strict": true,
+    "types": ["jest"],
     "esModuleInterop": true,
     "declaration": true,
     "outDir": "./dist",

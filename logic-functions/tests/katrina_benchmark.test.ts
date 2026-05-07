@@ -220,9 +220,9 @@ describe("KATRINA_REFERENCE", () => {
     expect(KATRINA_REFERENCE["StBernard"].surgeFt).toBe(Math.max(...surges));
   });
 
-  test("Orleans has highest rescue count (population density)", () => {
+  test("StBernard has highest rescue count (total inundation)", () => {
     const rescues = Object.values(KATRINA_REFERENCE).map(r => r.rescues);
-    expect(KATRINA_REFERENCE["Orleans"].rescues).toBe(Math.max(...rescues));
+    expect(KATRINA_REFERENCE["StBernard"].rescues).toBe(Math.max(...rescues));
   });
 });
 

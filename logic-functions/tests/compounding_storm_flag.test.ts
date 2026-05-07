@@ -32,13 +32,14 @@ describe("daysBetween", () => {
     expect(daysBetween("2021-06-01", "2021-06-02")).toBe(1);
   });
 
-  test("exactly 90 days (Jan 1 to Apr 1, 2020 leap year)", () => {
-    // Jan: 30 remaining + Feb: 29 + Mar: 31 = 90
-    expect(daysBetween("2020-01-01", "2020-04-01")).toBe(90);
+  test("exactly 90 days (Jan 1 to Mar 31, 2020 leap year)", () => {
+    // Jan(31) + Feb(29) + Mar(30) = 90
+    expect(daysBetween("2020-01-01", "2020-03-31")).toBe(90);
   });
 
-  test("exactly 91 days (Jan 1 to Apr 2, 2020)", () => {
-    expect(daysBetween("2020-01-01", "2020-04-02")).toBe(91);
+  test("exactly 91 days (Jan 1 to Apr 1, 2020)", () => {
+    // Jan(31) + Feb(29) + Mar(31) = 91
+    expect(daysBetween("2020-01-01", "2020-04-01")).toBe(91);
   });
 
   test("180 days (full recovery period)", () => {
@@ -150,7 +151,7 @@ describe("checkCompoundingStorm", () => {
       parishId: "Jefferson",
       priorStormDate: "2020-01-01",
       priorStormCategory: 3,
-      currentDate: "2020-04-01",  // 90 days later (leap year)
+      currentDate: "2020-03-31",  // 90 days later (leap year: Jan31+Feb29+Mar30)
       baselineVulnerabilityScore: 0.4,
       currentSurgeProb: 0.6,
     });
@@ -165,7 +166,7 @@ describe("checkCompoundingStorm", () => {
       parishId: "Jefferson",
       priorStormDate: "2020-01-01",
       priorStormCategory: 3,
-      currentDate: "2020-04-02",  // 91 days later
+      currentDate: "2020-04-01",  // 91 days later (Jan31+Feb29+Mar31)
       baselineVulnerabilityScore: 0.4,
       currentSurgeProb: 0.6,
     });

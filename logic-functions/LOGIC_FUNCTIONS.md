@@ -213,4 +213,4 @@ winget install OpenJS.NodeJS.LTS
 # Then open a new terminal and re-run npm install / npm test
 ```
 
-Expected output: **~40 tests passing** across three suites with no failures.
+Expected output: **98 tests passing** across three suites with no failures.
