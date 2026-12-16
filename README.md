@@ -400,7 +400,7 @@ levee-louisiana-aip/
 
 ```bash
 # Python pipelines (168 tests)
-pip install requests shapely
+pip install -r pipelines/requirements.txt
 pytest pipelines/tests/ -v
 
 # TypeScript logic functions (requires Node.js ≥ 18)
