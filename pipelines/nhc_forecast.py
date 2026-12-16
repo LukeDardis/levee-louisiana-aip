@@ -4,9 +4,12 @@ Fetches the active NHC tropical cyclone advisory and outputs a StormForecast CSV
 """
 
 import csv
+import io
 import json
 import sys
 import uuid
+import xml.etree.ElementTree as ET
+import zipfile
 from datetime import datetime, timezone
 from io import StringIO
 from typing import Optional
@@ -25,9 +28,17 @@ PARISHES = {
     "StTammany":   {"bbox": (-90.10, 30.20, -89.52, 30.60), "fips": "22103"},
 }
 
-NHC_ACTIVE_URL = "https://api.nhc.noaa.gov/public/v1/products/types/TCM/locations/AT"
-NHC_GIS_BASE   = "https://www.nhc.noaa.gov/gis/forecast/archive"
+# NHC's documented active-storm status feed. One object per active cyclone in
+# the Atlantic and eastern/central Pacific; {"activeStorms": []} when quiet.
+# Reference: https://www.nhc.noaa.gov/productexamples/NHC_Tropical_Cyclone_Status_JSON_File_Reference.pdf
+NHC_ACTIVE_URL = "https://www.nhc.noaa.gov/CurrentStorms.json"
 REQUEST_TIMEOUT = 15  # seconds
+
+KNOTS_TO_MPH = 1.15078
+
+# Centre of the five-parish metro, used to pick the most relevant storm when
+# more than one Atlantic system is active.
+METRO_CENTER = (-89.95, 29.95)  # (lon, lat)
 
 # Surge probability thresholds
 CATEGORY_THRESHOLDS = {
@@ -168,10 +179,72 @@ def nearest_parish(lon: float, lat: float) -> str:
 
 # ── NHC API fetch ─────────────────────────────────────────────────────────────
 
+def _num(value) -> Optional[float]:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _storm_lon_lat(storm: dict) -> Optional[tuple[float, float]]:
+    """Reads the storm centre. The feed gives numeric fields and 'N'/'W' strings."""
+    lat = _num(storm.get("latitudeNumeric", storm.get("latitude_numeric")))
+    lon = _num(storm.get("longitudeNumeric", storm.get("longitude_numeric")))
+    if lat is None or lon is None:
+        try:
+            lat_s, lon_s = str(storm["latitude"]), str(storm["longitude"])
+            lat = float(lat_s[:-1]) * (-1 if lat_s.endswith("S") else 1)
+            lon = float(lon_s[:-1]) * (-1 if lon_s.endswith("W") else 1)
+        except (KeyError, ValueError, IndexError):
+            return None
+    return (lon, lat)
+
+
+def select_storm(active_storms: list[dict]) -> Optional[dict]:
+    """
+    Picks the Atlantic-basin storm closest to the New Orleans metro.
+    Eastern/central Pacific storms (binNumber 'EP…'/'CP…') are ignored.
+    """
+    atlantic = [
+        s for s in active_storms
+        if str(s.get("binNumber", "")).upper().startswith("AT")
+        or str(s.get("id", "")).lower().startswith("al")
+    ]
+    if not atlantic:
+        return None
+
+    def distance(storm: dict) -> float:
+        pos = _storm_lon_lat(storm)
+        if pos is None:
+            return float("inf")
+        return Point(pos).distance(Point(METRO_CENTER))
+
+    return min(atlantic, key=distance)
+
+
+def normalize_storm(storm: dict) -> dict:
+    """
+    Maps one CurrentStorms.json storm object onto the fields run_pipeline uses.
+    Intensity in the feed is in knots; LEVEE stores mph.
+    """
+    public_adv = storm.get("publicAdvisory") or {}
+    cone       = storm.get("trackCone") or {}
+    knots      = _num(storm.get("intensity")) or 0.0
+    return {
+        "name":           storm.get("name") or "Unknown",
+        "id":             storm.get("id") or "",
+        "advisoryNumber": public_adv.get("advNum") or cone.get("advNum") or "",
+        "issuedAt":       public_adv.get("issuance") or storm.get("lastUpdate") or "",
+        "maxWindsMph":    int(round(knots * KNOTS_TO_MPH)),
+        "url":            public_adv.get("url") or NHC_ACTIVE_URL,
+        "coneKmzUrl":     cone.get("kmzFile") or "",
+    }
+
+
 def fetch_active_storm() -> Optional[dict]:
     """
-    Calls the NHC public API for the latest Atlantic Tropical Cyclone Message.
-    Returns the first active product dict, or None if no storm is active.
+    Reads NHC's CurrentStorms.json and returns the normalized record for the
+    Atlantic storm nearest the metro, or None when no Atlantic storm is active.
     Raises NHCFetchError on network or parse failure.
     """
     try:
@@ -179,44 +252,90 @@ def fetch_active_storm() -> Optional[dict]:
         resp.raise_for_status()
     except requests.exceptions.Timeout:
         raise NHCFetchError(
-            f"NHC API timed out after {REQUEST_TIMEOUT}s. "
+            f"NHC status feed timed out after {REQUEST_TIMEOUT}s. "
             "Check network connectivity or retry in 60 seconds."
         )
     except requests.exceptions.RequestException as exc:
-        raise NHCFetchError(f"NHC API request failed: {exc}")
+        raise NHCFetchError(f"NHC status feed request failed: {exc}")
 
     try:
         data = resp.json()
     except json.JSONDecodeError as exc:
-        raise NHCFetchError(f"NHC API returned non-JSON response: {exc}")
+        raise NHCFetchError(f"NHC status feed returned non-JSON response: {exc}")
 
-    products = data.get("products") or data.get("items") or []
-    if not products:
-        return None
-    return products[0]
+    if not isinstance(data, dict) or "activeStorms" not in data:
+        raise NHCFetchError("NHC status feed is missing the 'activeStorms' list.")
+
+    storm = select_storm(data.get("activeStorms") or [])
+    return normalize_storm(storm) if storm else None
 
 
-def fetch_cone_geojson(storm_id: str, advisory_number: str) -> dict:
+def parse_cone_kmz(kmz_bytes: bytes) -> dict:
     """
-    Fetches the NHC 5-day forecast cone GeoJSON for a given storm.
-    storm_id example: 'al092023', advisory_number example: '15'
+    Converts NHC's track-cone KMZ into a GeoJSON FeatureCollection of polygons.
+    The cone carries no probability contours, so its features have no
+    'probability' property and compute_surge_probabilities treats them as the
+    outer cone (inside = 0.5, outside = 0.0).
     """
-    padded = advisory_number.zfill(3)
-    url = f"{NHC_GIS_BASE}/{storm_id.lower()}-{padded}_5day_pgn.json"
     try:
-        resp = requests.get(url, timeout=REQUEST_TIMEOUT)
+        with zipfile.ZipFile(io.BytesIO(kmz_bytes)) as zf:
+            kml_name = next(n for n in zf.namelist() if n.lower().endswith(".kml"))
+            root = ET.fromstring(zf.read(kml_name))
+    except (zipfile.BadZipFile, StopIteration, ET.ParseError) as exc:
+        raise NHCFetchError(f"NHC cone KMZ could not be read: {exc}")
+
+    def local(tag: str) -> str:
+        return tag.rsplit("}", 1)[-1]
+
+    def ring(el) -> list[list[float]]:
+        coords = []
+        for chunk in (el.text or "").split():
+            parts = chunk.split(",")
+            if len(parts) >= 2:
+                coords.append([float(parts[0]), float(parts[1])])
+        return coords
+
+    features = []
+    for poly in (e for e in root.iter() if local(e.tag) == "Polygon"):
+        outer, holes = None, []
+        for boundary in poly:
+            coords_el = next((e for e in boundary.iter() if local(e.tag) == "coordinates"), None)
+            if coords_el is None:
+                continue
+            if local(boundary.tag) == "outerBoundaryIs":
+                outer = ring(coords_el)
+            elif local(boundary.tag) == "innerBoundaryIs":
+                holes.append(ring(coords_el))
+        if outer and len(outer) >= 4:
+            features.append({
+                "type": "Feature",
+                "properties": {"source": "NHC trackCone KMZ"},
+                "geometry": {"type": "Polygon", "coordinates": [outer] + holes},
+            })
+
+    return {"type": "FeatureCollection", "features": features}
+
+
+def fetch_cone_geojson(storm_id: str, advisory_number: str, kmz_url: str = "") -> dict:
+    """
+    Downloads the forecast cone for a storm and returns it as GeoJSON.
+    NHC publishes the cone as KMZ/shapefile (not GeoJSON); the KMZ link comes
+    from the storm's 'trackCone.kmzFile' field in CurrentStorms.json.
+    """
+    if not kmz_url:
+        raise NHCFetchError(
+            f"No cone KMZ link for {storm_id or 'storm'} advisory {advisory_number or '?'}."
+        )
+    try:
+        resp = requests.get(kmz_url, timeout=REQUEST_TIMEOUT)
         resp.raise_for_status()
     except requests.exceptions.Timeout:
         raise NHCFetchError(
-            f"NHC cone GeoJSON timed out after {REQUEST_TIMEOUT}s — retry in 60 seconds."
+            f"NHC cone KMZ timed out after {REQUEST_TIMEOUT}s — retry in 60 seconds."
         )
     except requests.exceptions.RequestException as exc:
-        raise NHCFetchError(f"NHC cone GeoJSON fetch failed: {exc}")
-
-    try:
-        return resp.json()
-    except json.JSONDecodeError as exc:
-        raise NHCFetchError(f"NHC cone GeoJSON is not valid JSON: {exc}")
+        raise NHCFetchError(f"NHC cone KMZ fetch failed: {exc}")
+    return parse_cone_kmz(resp.content)
 
 
 # ── Baseline row ──────────────────────────────────────────────────────────────
@@ -276,7 +395,9 @@ def run_pipeline(out: StringIO = None) -> dict:
 
     # 3. Fetch cone GeoJSON
     try:
-        cone_geojson = fetch_cone_geojson(storm_id, advisory_number)
+        cone_geojson = fetch_cone_geojson(
+            storm_id, advisory_number, product.get("coneKmzUrl", "")
+        )
     except NHCFetchError as exc:
         # Degraded mode: record what we have, zero out surge probabilities
         print(f"WARNING: Could not fetch cone GeoJSON: {exc}", file=sys.stderr)

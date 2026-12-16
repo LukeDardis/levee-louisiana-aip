@@ -22,6 +22,10 @@ from nhc_forecast import (
     run_pipeline,
     probability_to_category,
     PARISHES,
+    fetch_cone_geojson,
+    normalize_storm,
+    parse_cone_kmz,
+    select_storm,
 )
 
 
@@ -372,6 +376,129 @@ class TestRunPipeline(unittest.TestCase):
 
         self.assertEqual(row["stormName"], "Test Storm")
         self.assertEqual(row["surgeProb_Orleans"], 0.0)
+
+
+# ── Test: NHC CurrentStorms.json feed and cone KMZ ───────────────────────────
+
+def _current_storm(**overrides) -> dict:
+    """One storm object shaped like NHC's CurrentStorms.json (documented fields)."""
+    base = {
+        "id": "al092021",
+        "binNumber": "AT4",
+        "name": "Ida",
+        "classification": "HU",
+        "intensity": "130",
+        "pressure": "933",
+        "latitude": "28.5N",
+        "longitude": "89.6W",
+        "latitudeNumeric": 28.5,
+        "longitudeNumeric": -89.6,
+        "lastUpdate": "2021-08-29T12:00:00.000Z",
+        "publicAdvisory": {
+            "advNum": "015",
+            "issuance": "2021-08-29T12:00:00.000Z",
+            "url": "https://www.nhc.noaa.gov/text/MIATCPAT4.shtml",
+        },
+        "trackCone": {
+            "advNum": "015",
+            "issuance": "2021-08-29T12:00:00.000Z",
+            "zipFile": "https://www.nhc.noaa.gov/example_cone.zip",
+            "kmzFile": "https://www.nhc.noaa.gov/example_cone.kmz",
+        },
+    }
+    base.update(overrides)
+    return base
+
+
+def _kmz(polygon_ring: list[tuple[float, float]]) -> bytes:
+    """Builds an in-memory KMZ holding one KML Polygon."""
+    import io
+    import zipfile
+    coords = " ".join(f"{lon},{lat},0" for lon, lat in polygon_ring)
+    kml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<kml xmlns="http://www.opengis.net/kml/2.2"><Document><Placemark>'
+        "<Polygon><outerBoundaryIs><LinearRing><coordinates>"
+        f"{coords}"
+        "</coordinates></LinearRing></outerBoundaryIs></Polygon>"
+        "</Placemark></Document></kml>"
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("cone.kml", kml)
+    return buf.getvalue()
+
+
+class TestCurrentStormsFeed(unittest.TestCase):
+
+    def test_normalize_converts_knots_to_mph(self):
+        row = normalize_storm(_current_storm(intensity="130"))
+        self.assertEqual(row["maxWindsMph"], 150)  # 130 kt ≈ 149.6 mph
+
+    def test_normalize_reads_advisory_and_cone_link(self):
+        row = normalize_storm(_current_storm())
+        self.assertEqual(row["name"], "Ida")
+        self.assertEqual(row["advisoryNumber"], "015")
+        self.assertEqual(row["issuedAt"], "2021-08-29T12:00:00.000Z")
+        self.assertTrue(row["coneKmzUrl"].endswith(".kmz"))
+
+    def test_select_ignores_pacific_storms(self):
+        pacific = _current_storm(id="ep052021", binNumber="EP1")
+        self.assertIsNone(select_storm([pacific]))
+
+    def test_select_picks_atlantic_storm_nearest_metro(self):
+        far = _current_storm(name="Far", latitudeNumeric=35.0, longitudeNumeric=-60.0)
+        near = _current_storm(name="Near")
+        self.assertEqual(select_storm([far, near])["name"], "Near")
+
+    def test_select_falls_back_to_lat_lon_strings(self):
+        storm = _current_storm()
+        del storm["latitudeNumeric"], storm["longitudeNumeric"]
+        self.assertEqual(select_storm([storm])["name"], "Ida")
+
+    @patch("nhc_forecast.requests.get")
+    def test_fetch_returns_none_when_no_active_storms(self, mock_get):
+        mock_get.return_value = MagicMock(status_code=200)
+        mock_get.return_value.json.return_value = {"activeStorms": []}
+        self.assertIsNone(fetch_active_storm())
+
+    @patch("nhc_forecast.requests.get")
+    def test_fetch_rejects_unexpected_payload(self, mock_get):
+        mock_get.return_value = MagicMock(status_code=200)
+        mock_get.return_value.json.return_value = {"products": []}
+        with self.assertRaises(NHCFetchError):
+            fetch_active_storm()
+
+    @patch("nhc_forecast.requests.get")
+    def test_fetch_returns_normalized_atlantic_storm(self, mock_get):
+        mock_get.return_value = MagicMock(status_code=200)
+        mock_get.return_value.json.return_value = {"activeStorms": [_current_storm()]}
+        row = fetch_active_storm()
+        self.assertEqual(row["id"], "al092021")
+        self.assertEqual(row["maxWindsMph"], 150)
+
+
+class TestConeKmz(unittest.TestCase):
+
+    def test_parse_kmz_returns_polygon_without_probability(self):
+        cone = parse_cone_kmz(_kmz(_box(-90.05, 29.60, -89.40, 30.10)))
+        self.assertEqual(len(cone["features"]), 1)
+        self.assertEqual(cone["features"][0]["geometry"]["type"], "Polygon")
+        self.assertNotIn("probability", cone["features"][0]["properties"])
+
+    def test_real_cone_gives_binary_inside_outside(self):
+        cone = parse_cone_kmz(_kmz(_box(-90.05, 29.60, -89.40, 30.10)))
+        probs = compute_surge_probabilities(cone)
+        self.assertEqual(probs["StBernard"], 0.5)
+        self.assertEqual(probs["StTammany"], 0.0)
+
+    def test_bad_kmz_raises(self):
+        with self.assertRaises(NHCFetchError):
+            parse_cone_kmz(b"not a zip file")
+
+    def test_missing_kmz_link_raises(self):
+        with self.assertRaises(NHCFetchError):
+            fetch_cone_geojson("al092021", "015", "")
 
 
 if __name__ == "__main__":

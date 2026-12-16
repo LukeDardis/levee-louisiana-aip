@@ -2,7 +2,7 @@
 
 > **Katrina's pre-positioning failure put boats in the wrong parish. LEVEE ensures the next coordinator has live NHC, USGS, Army Corps, and NOAA data fused in one platform — and a documented audit trail for every staging decision.**
 
-[![LEVEE CI](https://github.com/luke-dardis/levee-louisiana-aip/actions/workflows/test.yml/badge.svg)](https://github.com/luke-dardis/levee-louisiana-aip/actions/workflows/test.yml)
+[![LEVEE CI](https://github.com/LukeDardis/levee-louisiana-aip/actions/workflows/test.yml/badge.svg)](https://github.com/LukeDardis/levee-louisiana-aip/actions/workflows/test.yml)
 ![Python](https://img.shields.io/badge/Python-3.12-blue)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.4-blue)
 ![Platform](https://img.shields.io/badge/Platform-Palantir%20AIP%20%2F%20Foundry-purple)
@@ -35,7 +35,7 @@ flowchart TD
         A4["🌊 NOAA CO-OPS + SLOSH\nWater level + surge model\nevery 6 hrs"]
     end
 
-    subgraph pipelines ["Foundry Python Pipelines (156 unit tests)"]
+    subgraph pipelines ["Foundry Python Pipelines (168 unit tests)"]
         P1["nhc_forecast.py\nCone intersection → SurgeProbability"]
         P2["usgs_gauges.py\nWaterML2 parse → GaugeReading"]
         P3["army_corps_levee.py\nNLD fetch → LeveeSegment + VulnScore"]
@@ -79,6 +79,17 @@ flowchart TD
 | USGS National Water Information System | Stream gauge water levels, flood stage thresholds | `GaugeReading` | Every 15 minutes |
 | USACE National Levee Database | Levee segment accreditation status, design elevation | `LeveeSegment` | Daily pull |
 | NOAA CO-OPS + SLOSH model | Baseline water level, maximum surge by category/track | `SurgeForecast` | Every 6 hours during active storm |
+
+### Data status — what is live and what is not
+
+| Pipeline | Source used | Status |
+|----------|-------------|--------|
+| `nhc_forecast.py` | NHC [`CurrentStorms.json`](https://www.nhc.noaa.gov/CurrentStorms.json) status feed + the storm's `trackCone` KMZ | Uses NHC's documented feed ([field reference](https://www.nhc.noaa.gov/productexamples/NHC_Tropical_Cyclone_Status_JSON_File_Reference.pdf)). Not yet run against a live storm. |
+| `usgs_gauges.py` | USGS NWIS instantaneous values service | Standard public endpoint. Not yet run live. |
+| `noaa_slosh.py` | NOAA CO-OPS water levels + a category/track **lookup table** | The surge figures approximate SLOSH by storm category; they are not NOAA's operational surge forecasts. |
+| `army_corps_levee.py` | USACE National Levee Database | The configured endpoint could not be confirmed and returned an error when checked; whenever it fails, the pipeline falls back to 8 hand-entered segments. Levee vulnerability scores are illustrative until the pipeline is pointed at the NLD's public [ArcGIS feature service](https://geospatial.sec.usace.army.mil/server/rest/services/NLD2_PUBLIC/FeatureServer) and its fields are mapped. |
+
+**Known limits of the NHC data.** The official cone is a single polygon with no probability contours, so with live data each parish is scored 0.5 if its centroid falls inside the cone and 0.0 if not. Graded per-parish probabilities would need NHC's wind-speed probability or Potential Storm Surge Flooding products. The cone also carries no landfall marker, so `hoursToLandfall` stays −1 until the forecast-track product is parsed.
 
 ---
 
@@ -351,12 +362,12 @@ isKatrinaLevelEvent   = currentSurge / katrina2005Surge ≥ 0.90
 levee-louisiana-aip/
 │
 ├── pipelines/                   Python data ingestion (4 pipelines)
-│   ├── nhc_forecast.py            NHC cone intersection → StormForecast, SurgeProbability
+│   ├── nhc_forecast.py            NHC CurrentStorms.json + cone KMZ → StormForecast, SurgeProbability
 │   ├── usgs_gauges.py             USGS WaterML2 parse → GaugeReading objects
 │   ├── army_corps_levee.py        USACE NLD → LeveeSegment + vulnerability scores
 │   ├── noaa_slosh.py              SLOSH lookup table → SurgeForecast by parish
-│   └── tests/                   156 unit tests · 100% passing
-│       ├── test_nhc_forecast.py   26 tests
+│   └── tests/                   168 unit tests · 100% passing
+│       ├── test_nhc_forecast.py   38 tests
 │       ├── test_usgs_gauges.py    40 tests
 │       ├── test_army_corps.py     46 tests
 │       └── test_noaa_slosh.py     44 tests
@@ -376,7 +387,7 @@ levee-louisiana-aip/
 │   ├── LEVEE_AGENT_SYSTEM_PROMPT.md  Production AIP agent prompt + 12-point self-critique
 │   └── EVAL_SUITE.json               6 AIP Evals test cases (4 demo queries + synthesis + scope)
 │
-├── .github/workflows/test.yml   CI: pytest (Python 3.12) + tsc --noEmit (Node 20) on push to main
+├── .github/workflows/test.yml   CI: pytest (Python 3.12) + tsc --noEmit and jest (Node 20) on push to main
 ├── data/                        Pipeline outputs (gitignored)
 └── portfolio/                   Palantir portfolio artifacts
     ├── WORKSHOP_SPEC.md           Workshop layout, panel bindings, pipeline schedules
@@ -388,7 +399,7 @@ levee-louisiana-aip/
 ## Setup
 
 ```bash
-# Python pipelines (156 tests)
+# Python pipelines (168 tests)
 pip install requests shapely
 pytest pipelines/tests/ -v
 
