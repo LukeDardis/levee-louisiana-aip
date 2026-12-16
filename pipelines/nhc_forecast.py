@@ -6,11 +6,12 @@ Fetches the active NHC tropical cyclone advisory and outputs a StormForecast CSV
 import csv
 import io
 import json
+import re
 import sys
 import uuid
 import xml.etree.ElementTree as ET
 import zipfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from io import StringIO
 from typing import Optional
 
@@ -238,6 +239,7 @@ def normalize_storm(storm: dict) -> dict:
         "maxWindsMph":    int(round(knots * KNOTS_TO_MPH)),
         "url":            public_adv.get("url") or NHC_ACTIVE_URL,
         "coneKmzUrl":     cone.get("kmzFile") or "",
+        "forecastAdvisoryUrl": (storm.get("forecastAdvisory") or {}).get("url") or "",
     }
 
 
@@ -338,6 +340,107 @@ def fetch_cone_geojson(storm_id: str, advisory_number: str, kmz_url: str = "") -
     return parse_cone_kmz(resp.content)
 
 
+# ── Forecast advisory (TCM) parsing → landfall estimate ───────────────────────
+# The cone carries no landfall marker, but every NHC forecast advisory lists the
+# forecast centre position for each valid time, flagging points over land with
+# "...INLAND". Format checked against Katrina advisory 16 (27 Aug 2005).
+
+_MONTHS = {m: i for i, m in enumerate(
+    ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"], 1)}
+
+_ISSUE_RE = re.compile(r"\b(\d{4})Z\s+[A-Z]{3}\s+([A-Z]{3})\s+(\d{1,2})\s+(\d{4})\b")
+_CURRENT_RE = re.compile(
+    r"CENTER LOCATED NEAR\s+(\d+(?:\.\d+)?)([NS])\s+(\d+(?:\.\d+)?)([EW])\s+AT\s+(\d{2})/(\d{4})Z")
+_POINT_RE = re.compile(
+    r"(FORECAST|OUTLOOK) VALID\s+(\d{2})/(\d{4})Z\s+(\d+(?:\.\d+)?)([NS])\s+(\d+(?:\.\d+)?)([EW])([^\n]*)"
+    r"(?:\s*\n\s*MAX WIND\s+(\d+)\s*KT)?")
+
+
+def _signed(value: str, hemi: str) -> float:
+    return float(value) * (-1 if hemi in ("S", "W") else 1)
+
+
+def _valid_time(issued: datetime, day: int, hhmm: str) -> datetime:
+    """Builds a datetime from a DD/HHMMZ stamp, rolling into the next month."""
+    hour, minute = int(hhmm[:2]), int(hhmm[2:])
+    year, month = issued.year, issued.month
+    if day < issued.day - 7:  # e.g. issued AUG 31, valid 01/0600Z = SEP 1
+        month += 1
+        if month == 13:
+            year, month = year + 1, 1
+    return datetime(year, month, day, hour, minute, tzinfo=timezone.utc)
+
+
+def parse_forecast_advisory(text: str) -> dict:
+    """
+    Parses an NHC forecast/advisory (TCM) into
+    {"issuedAt": datetime, "points": [{"validAt", "lon", "lat", "maxWindKt", "inland", "kind"}]}.
+    The current position is the first point. Raises NHCFetchError if unreadable.
+    """
+    issue = _ISSUE_RE.search(text or "")
+    if not issue or issue.group(2) not in _MONTHS:
+        raise NHCFetchError("Forecast advisory has no recognisable issue time.")
+    hhmm, mon, day, year = issue.groups()
+    issued = datetime(int(year), _MONTHS[mon], int(day), int(hhmm[:2]), int(hhmm[2:]),
+                      tzinfo=timezone.utc)
+
+    points: list[dict] = []
+    cur = _CURRENT_RE.search(text)
+    if cur:
+        points.append({
+            "validAt": _valid_time(issued, int(cur.group(5)), cur.group(6)),
+            "lat": _signed(cur.group(1), cur.group(2)),
+            "lon": _signed(cur.group(3), cur.group(4)),
+            "maxWindKt": None, "inland": False, "kind": "CURRENT",
+        })
+    for m in _POINT_RE.finditer(text):
+        kind, day_s, hhmm_s, lat, ns, lon, ew, tail, wind = m.groups()
+        points.append({
+            "validAt": _valid_time(issued, int(day_s), hhmm_s),
+            "lat": _signed(lat, ns),
+            "lon": _signed(lon, ew),
+            "maxWindKt": int(wind) if wind else None,
+            "inland": "INLAND" in tail.upper(),
+            "kind": kind,
+        })
+    if len(points) < 2:
+        raise NHCFetchError("Forecast advisory has fewer than two track points.")
+    return {"issuedAt": issued, "points": points}
+
+
+def estimate_landfall(advisory: dict, steps_per_segment: int = 60) -> tuple[str, int]:
+    """
+    Walks the forecast track (linear between points) and returns the first
+    metro parish whose box the track enters, with whole hours from issuance.
+    Returns ("", -1) when the forecast track never enters the metro.
+    """
+    pts = advisory["points"]
+    issued = advisory["issuedAt"]
+    for a, b in zip(pts, pts[1:]):
+        for i in range(steps_per_segment + 1):
+            f = i / steps_per_segment
+            lon = a["lon"] + (b["lon"] - a["lon"]) * f
+            lat = a["lat"] + (b["lat"] - a["lat"]) * f
+            for name, cfg in PARISHES.items():
+                minLon, minLat, maxLon, maxLat = cfg["bbox"]
+                if minLon <= lon <= maxLon and minLat <= lat <= maxLat:
+                    when = a["validAt"] + (b["validAt"] - a["validAt"]) * f
+                    return name, max(0, int((when - issued).total_seconds() // 3600))
+    return "", -1
+
+
+def fetch_forecast_advisory(url: str) -> str:
+    """Downloads the forecast advisory text named in CurrentStorms.json."""
+    if not url:
+        raise NHCFetchError("No forecast advisory link for this storm.")
+    try:
+        resp = requests.get(url, timeout=REQUEST_TIMEOUT)
+        resp.raise_for_status()
+    except requests.exceptions.RequestException as exc:
+        raise NHCFetchError(f"NHC forecast advisory fetch failed: {exc}")
+    return resp.text
+
+
 # ── Baseline row ──────────────────────────────────────────────────────────────
 
 def build_baseline_row(issued_at: datetime) -> dict:
@@ -433,6 +536,17 @@ def run_pipeline(out: StringIO = None) -> dict:
                 except (ValueError, TypeError):
                     pass
             break
+
+    # 5b. The official cone has no landfall marker: read the forecast track
+    #     from the forecast advisory instead.
+    if not landfall_parish and product.get("forecastAdvisoryUrl"):
+        try:
+            advisory = parse_forecast_advisory(
+                fetch_forecast_advisory(product["forecastAdvisoryUrl"])
+            )
+            landfall_parish, landfall_hours = estimate_landfall(advisory)
+        except NHCFetchError as exc:
+            print(f"WARNING: Could not read forecast track: {exc}", file=sys.stderr)
 
     # 6. Assemble output row
     row = {

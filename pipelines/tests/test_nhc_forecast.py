@@ -26,6 +26,8 @@ from nhc_forecast import (
     normalize_storm,
     parse_cone_kmz,
     select_storm,
+    parse_forecast_advisory,
+    estimate_landfall,
 )
 
 
@@ -499,6 +501,67 @@ class TestConeKmz(unittest.TestCase):
     def test_missing_kmz_link_raises(self):
         with self.assertRaises(NHCFetchError):
             fetch_cone_geojson("al092021", "015", "")
+
+
+# ── Test: forecast advisory track → landfall (real Katrina advisory 16) ──────
+
+KATRINA_ADV16 = (
+    __import__("pathlib").Path(__file__).parent
+    / "fixtures" / "katrina_2005_fstadv_016_excerpt.txt"
+).read_text()
+
+
+class TestForecastAdvisoryLandfall(unittest.TestCase):
+
+    def test_parses_issue_time_and_track(self):
+        adv = parse_forecast_advisory(KATRINA_ADV16)
+        self.assertEqual(adv["issuedAt"], datetime(2005, 8, 27, 9, 0, tzinfo=timezone.utc))
+        self.assertEqual(len(adv["points"]), 8)  # current + 5 forecast + 2 outlook
+        self.assertEqual(adv["points"][0]["kind"], "CURRENT")
+        self.assertEqual(adv["points"][4]["lon"], -89.9)
+
+    def test_inland_flag_read(self):
+        adv = parse_forecast_advisory(KATRINA_ADV16)
+        self.assertFalse(adv["points"][4]["inland"])
+        self.assertTrue(adv["points"][5]["inland"])
+
+    def test_valid_time_rolls_into_next_month(self):
+        adv = parse_forecast_advisory(KATRINA_ADV16)
+        self.assertEqual(adv["points"][-1]["validAt"],
+                         datetime(2005, 9, 1, 6, 0, tzinfo=timezone.utc))
+
+    def test_katrina_adv16_predicts_plaquemines_about_53h_out(self):
+        # Katrina made landfall near Buras, Plaquemines Parish, on the morning
+        # of 29 Aug 2005, about 50 h after this advisory was issued.
+        parish, hours = estimate_landfall(parse_forecast_advisory(KATRINA_ADV16))
+        self.assertEqual(parish, "Plaquemines")
+        self.assertEqual(hours, 53)
+
+    def test_track_missing_metro_returns_no_landfall(self):
+        text = KATRINA_ADV16.replace("89.9W", "80.9W").replace("90.0W", "81.0W")
+        self.assertEqual(estimate_landfall(parse_forecast_advisory(text)), ("", -1))
+
+    def test_unreadable_advisory_raises(self):
+        with self.assertRaises(NHCFetchError):
+            parse_forecast_advisory("no advisory here")
+
+    def test_normalize_reads_forecast_advisory_link(self):
+        storm = _current_storm(forecastAdvisory={
+            "advNum": "015", "issuance": "2021-08-29T12:00:00.000Z",
+            "url": "https://www.nhc.noaa.gov/text/MIATCMAT4.shtml"})
+        self.assertTrue(normalize_storm(storm)["forecastAdvisoryUrl"].endswith("MIATCMAT4.shtml"))
+
+    @patch("nhc_forecast.fetch_forecast_advisory")
+    @patch("nhc_forecast.fetch_cone_geojson")
+    @patch("nhc_forecast.fetch_active_storm")
+    def test_pipeline_fills_landfall_from_advisory(self, mock_storm, mock_cone, mock_adv):
+        mock_storm.return_value = _active_product(
+            name="Katrina", forecastAdvisoryUrl="https://example.invalid/tcm")
+        mock_cone.return_value = {"type": "FeatureCollection", "features": []}
+        mock_adv.return_value = KATRINA_ADV16
+        row = run_pipeline(StringIO())
+        self.assertEqual(row["trackLandfallParishId"], "Plaquemines")
+        self.assertEqual(row["hoursToLandfall"], 53)
 
 
 if __name__ == "__main__":
