@@ -2,10 +2,9 @@
  * AIP Logic Function: Compounding Storm Flag
  *
  * Detects whether a new storm is striking infrastructure that has not fully
- * recovered from a prior event.  Laura/Delta 2020 (43-day gap) validated the
- * core 90-day window: both the physical damage research and the IPET post-Katrina
- * analysis suggest levee seepage and embankment saturation remain materially
- * elevated for 3–6 months after a major event.
+ * recovered from a prior event.  Laura/Delta 2020 (43-day gap) illustrates the
+ * 90-day window. The window and the 180-day linear recovery are modeling
+ * assumptions; no published study has been found that calibrates them.
  *
  * Recovery model: linear degradation over 180 days.
  * Compounding window: within 90 days (degradation ≥ 0.5 capacity remaining).

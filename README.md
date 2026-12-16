@@ -14,9 +14,9 @@
 
 ## The Problem
 
-On August 28, 2005 — 24 hours before Katrina's landfall — FEMA had 11 swift water rescue teams staged in Louisiana. The National Response Plan called for 27 across the five-parish metro. St. Bernard Parish, where surge would peak at 25 feet and 22,000 people would need water rescue, had roughly 2 teams in position.
+Before Katrina's landfall on August 29, 2005, FEMA pre-positioned nine urban search and rescue task forces and incident support teams in the Gulf region ([House Select Committee, *A Failure of Initiative*](https://www.govinfo.gov/content/pkg/CRPT-109hrpt377/html/CRPT-109hrpt377.htm)). The Senate's investigation concluded that FEMA failed to take appropriate action pre-landfall to prepare for search and rescue ([*A Nation Still Unprepared*, ch. 21](https://www.hsgac.senate.gov/imo/media/doc/Hurricane%20Katrina%20A%20Nation%20Still%20Unprepared.pdf)). Of an estimated 60,000 people left stranded, the Coast Guard rescued more than 33,500 ([GAO-06-903](https://www.gao.gov/new.items/d06903.pdf)); Louisiana Wildlife & Fisheries and out-of-state agencies rescued about 21,000 in greater New Orleans, and the Louisiana National Guard another 9,313 (Senate report, ch. 21).
 
-The House Select Committee investigation found that decision-makers could not reconstruct what forecast information commanders had in hand when staging decisions were made. Orders and NHC advisories were stored in separate systems with no durable link. Post-event accountability was impossible.
+LEVEE's design goal follows from that record: every staging decision should carry a durable link to the forecast that justified it, so the next after-action review can reconstruct what commanders knew and when. See [docs/FACT_CHECK.md](docs/FACT_CHECK.md) for the sources behind the historical figures in this README.
 
 **LEVEE is the platform those coordinators should have had.**
 
@@ -266,9 +266,9 @@ erDiagram
 
 ## Katrina Counterfactual: What LEVEE Would Have Shown at T-48
 
-**August 27, 2005 — 48 hours before landfall.** Katrina is Category 5 over the Gulf of Mexico, tracking directly toward the mouth of the Mississippi River. The NHC T-48 advisory had a cone that placed the center within 30 miles of St. Bernard Parish.
+**August 27, 2005 — 48 hours before landfall.** Katrina is a major hurricane over the Gulf of Mexico (Category 3 on the 27th; it reached Category 5 on the 28th, per the [NHC Tropical Cyclone Report](https://www.nhc.noaa.gov/data/tcr/AL122005_Katrina.pdf)), tracking directly toward the mouth of the Mississippi River. The NHC T-48 advisory had a cone that placed the center within 30 miles of St. Bernard Parish.
 
-LEVEE's NOAA SLOSH pipeline, running `computeKatrinaBenchmark` against the hardcoded 2005 reference dataset, would have computed:
+LEVEE's NOAA SLOSH pipeline, running `computeKatrinaBenchmark` against the hardcoded 2005 reference dataset, would have computed the figures below. They are **model outputs from LEVEE's lookup tables and assumptions, not observed values**:
 
 | Parish | SLOSH Projection | Surge Category | Projected Rescues | SwiftWater Teams Needed | LEVEE Risk Tier |
 |--------|-----------------|----------------|-------------------|------------------------|-----------------|
@@ -281,9 +281,9 @@ LEVEE's NOAA SLOSH pipeline, running `computeKatrinaBenchmark` against the hardc
 
 *Surge projections from `noaa_slosh.py` Cat-5 SLOSH lookup table, landfall at −89.6°, 29.6° (Buras, Plaquemines). Rescue projections from `computeKatrinaBenchmark`: `katrinaRescues × (currentSurge / katrinaSurge)`, normalized to 2,250 rescues per SwiftWater team.*
 
-**What FEMA actually staged before landfall:** Approximately 11 swift water rescue teams were in position in Louisiana at landfall, with most national assets staged in Baton Rouge — a 2.5-hour drive from the worst-hit parishes (House Select Committee, Feb. 2006).
+**What FEMA actually staged before landfall:** nine urban search and rescue task forces and incident support teams across the Gulf region (House Select Committee, Feb. 2006). Those teams are built mainly for collapsed-structure rescue; Louisiana Wildlife & Fisheries, the state's lead search-and-rescue agency, led the state's water rescues (Senate report, ch. 21).
 
-**The LEVEE gap flag at T-48:** 27 teams required vs. 11 staged = **16-team shortfall**, concentrated in St. Bernard (10 needed, ~2 pre-positioned). The `computeParishRiskScore` function, seeing a surge probability of ~0.90 for St. Bernard and a levee vulnerability of 0.45 from the USACE database, would have returned a composite score of **56 / HIGH** and a `recommendedAssets` count of **8** — with an explicit tradeoff warning: *"Moving additional teams to St. Bernard from Jefferson reduces Jefferson coverage. Jefferson Katrina record: 8,000 rescue events above 15-foot surge."*
+**The LEVEE gap flag at T-48:** the model calls for 27 swift-water teams across the metro, concentrated in St. Bernard (10). The `computeParishRiskScore` function, seeing a surge probability of ~0.90 for St. Bernard and a levee vulnerability of 0.45 from the USACE database, would have returned a composite score of **56 / HIGH** and a `recommendedAssets` count of **8** — with an explicit tradeoff warning: *"Moving additional teams to St. Bernard from Jefferson reduces Jefferson coverage. Jefferson Katrina record: 8,000 rescue events above 15-foot surge."*
 
 The platform does not replace the coordinator's judgment. It ensures the coordinator makes that judgment with the right numbers, not the wrong ones.
 
@@ -320,7 +320,7 @@ Produces a **0–100 composite risk score** and actionable `RiskTier` for one pa
 | Component | Weight | Rationale |
 |-----------|--------|-----------|
 | NHC surge probability | **40%** | Primary threat driver — the NHC cone is the only forecast with statutory authority |
-| USACE levee vulnerability | **25%** | Structural failure multiplies flood depth; the MRGO corridor proved this at 25 ft |
+| USACE levee vulnerability | **25%** | Structural failure multiplies flood depth; Katrina's St. Bernard flooding came through failed and overtopped levees along the MRGO and Lake Borgne |
 | USGS gauge reading | **20%** | Current-conditions signal that surge is already building before the model updates |
 | Asset strain | **15%** | Reserve capacity indicator — a parish with 8/8 assets deployed cannot absorb escalation |
 
@@ -340,7 +340,7 @@ linearDegradation = max(0, 1 − daysSince / 180)
 riskMultiplier    = 1 + (degradation × leveeVuln × surgeProb)
 ```
 
-Validated on the Laura → Delta sequence (August 27 to October 9, 2020 = 43 days): the model produces `riskMultiplier ≈ 1.30×`, consistent with post-Delta structural assessments showing 25–35% additional vulnerability from the compounded events.
+Illustrated on the Laura → Delta sequence (August 27 to October 9, 2020 = 43 days; Delta made landfall 12 miles east of Laura's landfall point, per [NWS Lake Charles](https://www.weather.gov/lch/2020delta)): the model produces `riskMultiplier ≈ 1.30×`. The 1.30× figure is a modeling assumption; no published assessment quantifying Laura–Delta compounding has been found to validate it.
 
 ### `computeKatrinaBenchmark` — `katrina_benchmark.ts`
 
@@ -352,7 +352,7 @@ swiftWaterTeamsNeeded = ceil(projectedRescues / 2250)
 isKatrinaLevelEvent   = currentSurge / katrina2005Surge ≥ 0.90
 ```
 
-*The constant 2,250 rescues per team is drawn from the 2005 after-action record: ~60 USCG/Guard teams × 2,250 confirmed rescues each over 72 post-landfall hours.*
+*The constant 2,250 rescues per team is a planning assumption, not a figure from the after-action record. Read as ~60 teams, it implies ~135,000 rescues, more than twice GAO's estimate of 60,000 people stranded; it should be recalibrated (see [docs/FACT_CHECK.md](docs/FACT_CHECK.md)).*
 
 ---
 
