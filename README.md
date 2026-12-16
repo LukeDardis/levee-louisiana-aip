@@ -35,7 +35,7 @@ flowchart TD
         A4["🌊 NOAA CO-OPS + SLOSH\nWater level + surge model\nevery 6 hrs"]
     end
 
-    subgraph pipelines ["Foundry Python Pipelines (175 unit tests)"]
+    subgraph pipelines ["Foundry Python Pipelines (183 unit tests)"]
         P1["nhc_forecast.py\nCone intersection → SurgeProbability"]
         P2["usgs_gauges.py\nWaterML2 parse → GaugeReading"]
         P3["army_corps_levee.py\nNLD fetch → LeveeSegment + VulnScore"]
@@ -84,7 +84,7 @@ flowchart TD
 
 | Pipeline | Source used | Status |
 |----------|-------------|--------|
-| `nhc_forecast.py` | NHC [`CurrentStorms.json`](https://www.nhc.noaa.gov/CurrentStorms.json) status feed + the storm's `trackCone` KMZ | Uses NHC's documented feed ([field reference](https://www.nhc.noaa.gov/productexamples/NHC_Tropical_Cyclone_Status_JSON_File_Reference.pdf)). Not yet run against a live storm. |
+| `nhc_forecast.py` | NHC [`CurrentStorms.json`](https://www.nhc.noaa.gov/CurrentStorms.json) status feed, the storm's `trackCone` KMZ and its forecast advisory (track points) | Uses NHC's documented feed ([field reference](https://www.nhc.noaa.gov/productexamples/NHC_Tropical_Cyclone_Status_JSON_File_Reference.pdf)). Not yet run against a live storm. |
 | `usgs_gauges.py` | USGS NWIS instantaneous values service | Standard public endpoint. Not yet run live. |
 | `noaa_slosh.py` | NOAA CO-OPS water levels + a category/track **lookup table** | The surge figures approximate SLOSH by storm category; they are not NOAA's operational surge forecasts. |
 | `army_corps_levee.py` | National Levee Database `System_Routes` layer, via Esri's public copy of USACE's [NLD2_PUBLIC](https://services2.arcgis.com/FiaPA4ga0iQKduv3/arcgis/rest/services/NLD2_PUBLIC_v1/FeatureServer) (USACE's own service now requires a token) | Field names confirmed against the live layer on 16 Dec 2026. Status comes from `FEMA_ACCREDITATION_RATING`, which is a flood-mapping status, not an inspection result. Falls back to 8 hand-entered segments if the service is unreachable. |
@@ -101,7 +101,7 @@ flowchart TD
 
 The score counts systems, so small local levees (Jefferson's Lafitte-area rings, for example) weigh as much as the main federal East Bank system. Weighting by length or protected population would be a better next step. The snapshot is saved as a test fixture in `pipelines/tests/fixtures/`.
 
-**Known limits of the NHC data.** The official cone is a single polygon with no probability contours, so with live data each parish is scored 0.5 if its centroid falls inside the cone and 0.0 if not. Graded per-parish probabilities would need NHC's wind-speed probability or Potential Storm Surge Flooding products. The cone also carries no landfall marker, so `hoursToLandfall` stays −1 until the forecast-track product is parsed.
+**Known limits of the NHC data.** The official cone is a single polygon with no probability contours, so with live data each parish is scored 0.5 if its centroid falls inside the cone and 0.0 if not. Graded per-parish probabilities would need NHC's wind-speed probability or Potential Storm Surge Flooding products. The cone carries no landfall marker, so landfall parish and `hoursToLandfall` come from the storm's forecast advisory instead: LEVEE walks the forecast track and reports the first metro parish it enters.
 
 ---
 
@@ -297,6 +297,8 @@ LEVEE's NOAA SLOSH pipeline, running `computeKatrinaBenchmark` against the hardc
 
 **The LEVEE gap flag at T-48:** the model calls for 27 swift-water teams across the metro, concentrated in St. Bernard (10). The `computeParishRiskScore` function, seeing a surge probability of ~0.90 for St. Bernard and a levee vulnerability of 0.45 from the USACE database, would have returned a composite score of **56 / HIGH** and a `recommendedAssets` count of **8** — with an explicit tradeoff warning: *"Moving additional teams to St. Bernard from Jefferson reduces Jefferson coverage. Jefferson Katrina record: 8,000 rescue events above 15-foot surge."*
 
+**Replay with the real 2005 forecast.** Feeding NHC's Katrina forecast advisory 16 (issued 0900 UTC 27 August 2005; [archive](https://www.nhc.noaa.gov/archive/2005/mar/al122005.fstadv.016.shtml)) through LEVEE's track parser forecasts landfall in **Plaquemines Parish, 53 hours out**. Katrina made landfall near Buras, Plaquemines Parish, on the morning of 29 August, about 50 hours after that advisory. The advisory text is kept as a test fixture.
+
 The platform does not replace the coordinator's judgment. It ensures the coordinator makes that judgment with the right numbers, not the wrong ones.
 
 ---
@@ -378,8 +380,8 @@ levee-louisiana-aip/
 │   ├── usgs_gauges.py             USGS WaterML2 parse → GaugeReading objects
 │   ├── army_corps_levee.py        USACE NLD → LeveeSegment + vulnerability scores
 │   ├── noaa_slosh.py              SLOSH lookup table → SurgeForecast by parish
-│   └── tests/                   175 unit tests · 100% passing
-│       ├── test_nhc_forecast.py   38 tests
+│   └── tests/                   183 unit tests · 100% passing
+│       ├── test_nhc_forecast.py   46 tests
 │       ├── test_usgs_gauges.py    40 tests
 │       ├── test_army_corps.py     53 tests
 │       └── test_noaa_slosh.py     44 tests
@@ -411,7 +413,7 @@ levee-louisiana-aip/
 ## Setup
 
 ```bash
-# Python pipelines (175 tests)
+# Python pipelines (183 tests)
 pip install -r pipelines/requirements.txt
 pytest pipelines/tests/ -v
 
