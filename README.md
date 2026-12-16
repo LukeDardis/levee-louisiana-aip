@@ -35,7 +35,7 @@ flowchart TD
         A4["🌊 NOAA CO-OPS + SLOSH\nWater level + surge model\nevery 6 hrs"]
     end
 
-    subgraph pipelines ["Foundry Python Pipelines (168 unit tests)"]
+    subgraph pipelines ["Foundry Python Pipelines (175 unit tests)"]
         P1["nhc_forecast.py\nCone intersection → SurgeProbability"]
         P2["usgs_gauges.py\nWaterML2 parse → GaugeReading"]
         P3["army_corps_levee.py\nNLD fetch → LeveeSegment + VulnScore"]
@@ -87,7 +87,19 @@ flowchart TD
 | `nhc_forecast.py` | NHC [`CurrentStorms.json`](https://www.nhc.noaa.gov/CurrentStorms.json) status feed + the storm's `trackCone` KMZ | Uses NHC's documented feed ([field reference](https://www.nhc.noaa.gov/productexamples/NHC_Tropical_Cyclone_Status_JSON_File_Reference.pdf)). Not yet run against a live storm. |
 | `usgs_gauges.py` | USGS NWIS instantaneous values service | Standard public endpoint. Not yet run live. |
 | `noaa_slosh.py` | NOAA CO-OPS water levels + a category/track **lookup table** | The surge figures approximate SLOSH by storm category; they are not NOAA's operational surge forecasts. |
-| `army_corps_levee.py` | USACE National Levee Database | The configured endpoint could not be confirmed and returned an error when checked; whenever it fails, the pipeline falls back to 8 hand-entered segments. Levee vulnerability scores are illustrative until the pipeline is pointed at the NLD's public [ArcGIS feature service](https://geospatial.sec.usace.army.mil/server/rest/services/NLD2_PUBLIC/FeatureServer) and its fields are mapped. |
+| `army_corps_levee.py` | National Levee Database `System_Routes` layer, via Esri's public copy of USACE's [NLD2_PUBLIC](https://services2.arcgis.com/FiaPA4ga0iQKduv3/arcgis/rest/services/NLD2_PUBLIC_v1/FeatureServer) (USACE's own service now requires a token) | Field names confirmed against the live layer on 16 Dec 2026. Status comes from `FEMA_ACCREDITATION_RATING`, which is a flood-mapping status, not an inspection result. Falls back to 8 hand-entered segments if the service is unreachable. |
+
+**Real levee snapshot (16 Dec 2026).** Scoring the 26 Louisiana levee systems that the NLD lists for the five metro parishes (a system spanning several parishes counts in each):
+
+| Parish | Systems | Not FEMA-accredited | `leveeVulnerabilityScore` |
+|--------|---------|--------------------|---------------------------|
+| Plaquemines | 9 | 7 | 0.78 |
+| Jefferson | 9 | 6 | 0.67 |
+| St. Bernard | 6 | 3 | 0.50 |
+| Orleans | 5 | 1 | 0.20 |
+| St. Tammany | 5 | 1 | 0.20 |
+
+The score counts systems, so small local levees (Jefferson's Lafitte-area rings, for example) weigh as much as the main federal East Bank system. Weighting by length or protected population would be a better next step. The snapshot is saved as a test fixture in `pipelines/tests/fixtures/`.
 
 **Known limits of the NHC data.** The official cone is a single polygon with no probability contours, so with live data each parish is scored 0.5 if its centroid falls inside the cone and 0.0 if not. Graded per-parish probabilities would need NHC's wind-speed probability or Potential Storm Surge Flooding products. The cone also carries no landfall marker, so `hoursToLandfall` stays −1 until the forecast-track product is parsed.
 
@@ -366,10 +378,10 @@ levee-louisiana-aip/
 │   ├── usgs_gauges.py             USGS WaterML2 parse → GaugeReading objects
 │   ├── army_corps_levee.py        USACE NLD → LeveeSegment + vulnerability scores
 │   ├── noaa_slosh.py              SLOSH lookup table → SurgeForecast by parish
-│   └── tests/                   168 unit tests · 100% passing
+│   └── tests/                   175 unit tests · 100% passing
 │       ├── test_nhc_forecast.py   38 tests
 │       ├── test_usgs_gauges.py    40 tests
-│       ├── test_army_corps.py     46 tests
+│       ├── test_army_corps.py     53 tests
 │       └── test_noaa_slosh.py     44 tests
 │
 ├── logic-functions/             TypeScript AIP Logic functions
@@ -399,7 +411,7 @@ levee-louisiana-aip/
 ## Setup
 
 ```bash
-# Python pipelines (168 tests)
+# Python pipelines (175 tests)
 pip install -r pipelines/requirements.txt
 pytest pipelines/tests/ -v
 

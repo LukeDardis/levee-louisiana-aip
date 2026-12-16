@@ -15,8 +15,32 @@ import requests
 
 # ── Configuration ─────────────────────────────────────────────────────────────
 
-USACE_API_URL   = "https://levees.sec.usace.army.mil/api/v1/levees"
+# National Levee Database "System_Routes" layer (one polyline per levee system).
+# USACE's own NLD2_PUBLIC service (geospatial.sec.usace.army.mil) now requires a
+# token, so LEVEE reads Esri's public federal copy of NLD2_PUBLIC (Esri
+# describes its federal copies as checked weekly against the source). Fields
+# used below were confirmed against this layer on 2026-12-16.
+NLD_SYSTEM_ROUTES_URL = (
+    "https://services2.arcgis.com/FiaPA4ga0iQKduv3/arcgis/rest/services/"
+    "NLD2_PUBLIC_v1/FeatureServer/14/query"
+)
+USACE_API_URL   = NLD_SYSTEM_ROUTES_URL  # kept for backwards compatibility
 REQUEST_TIMEOUT = 20
+
+NLD_OUT_FIELDS = [
+    "SYSTEM_ID", "SYSTEM_NAME", "STATES", "COUNTIES",
+    "FEMA_ACCREDITATION_RATING", "OVERTOPPING_ACE",
+    "MAX_HEIGHT", "AVERAGE_HEIGHT", "SYSTEM_IS_USACE",
+]
+
+# NLD's COUNTIES field lists parish names exactly as below.
+NLD_PARISH_NAMES: dict[str, str] = {
+    "Orleans":     "Orleans",
+    "Jefferson":   "Jefferson",
+    "St. Bernard": "StBernard",
+    "Plaquemines": "Plaquemines",
+    "St. Tammany": "StTammany",
+}
 
 METRO_BBOX = {"minLon": -90.55, "minLat": 28.85, "maxLon": -89.45, "maxLat": 30.65}
 
@@ -30,6 +54,13 @@ PARISHES: dict[str, dict] = {
 
 # Maps lowercase USACE accreditation status → LEVEE ontology enum
 USACE_STATUS_MAP: dict[str, str] = {
+    # Values of NLD's FEMA_ACCREDITATION_RATING field. Accreditation is a
+    # flood-mapping status, not a physical inspection result: "Compromised"
+    # here means "not credited by FEMA as reducing 1%-annual-chance flood risk".
+    "accredited levee system":                     "Intact",
+    "provisionally accredited levee (pal) system": "Intact",
+    "non-accredited levee system":                 "Compromised",
+    # Earlier/alternate spellings
     "accredited":               "Intact",
     "provisionally accredited": "Intact",
     "authorized":               "Intact",
@@ -161,6 +192,22 @@ def map_to_parish(lon: float, lat: float) -> str:
     return min(PARISHES.keys(), key=centroid_dist)
 
 
+def parishes_from_counties(counties: str, states: str = "Louisiana") -> list[str]:
+    """
+    Reads NLD's comma-separated COUNTIES field and returns the metro parishes
+    it names. Returns [] when the system is outside Louisiana, so a Jefferson
+    County in another state is not counted as Jefferson Parish.
+    """
+    if states and "louisiana" not in str(states).lower():
+        return []
+    found = []
+    for name in str(counties or "").split(","):
+        parish = NLD_PARISH_NAMES.get(name.strip())
+        if parish and parish not in found:
+            found.append(parish)
+    return found
+
+
 def map_usace_status(raw_status: str) -> str:
     """
     Maps a USACE NLD accreditation status string to the LEVEE ontology enum.
@@ -173,14 +220,31 @@ def map_usace_status(raw_status: str) -> str:
 # ── API fetch ─────────────────────────────────────────────────────────────────
 
 def fetch_usace_response() -> dict:
-    """Calls the USACE NLD API and returns the parsed JSON response."""
+    """
+    Queries the NLD System_Routes layer for levee systems that intersect the
+    metro box and name a metro parish, returned as GeoJSON.
+    """
     bbox = (
         f"{METRO_BBOX['minLon']},{METRO_BBOX['minLat']},"
         f"{METRO_BBOX['maxLon']},{METRO_BBOX['maxLat']}"
     )
-    params = {"in_bbox": bbox, "state": "LA", "format": "json"}
+    county_clause = " OR ".join(
+        f"COUNTIES LIKE '%{name}%'" for name in NLD_PARISH_NAMES
+    )
+    params = {
+        "where":             f"STATES LIKE '%Louisiana%' AND ({county_clause})",
+        "geometry":          bbox,
+        "geometryType":      "esriGeometryEnvelope",
+        "inSR":              "4326",
+        "spatialRel":        "esriSpatialRelIntersects",
+        "outFields":         ",".join(NLD_OUT_FIELDS),
+        "returnGeometry":    "true",
+        "outSR":             "4326",
+        "geometryPrecision": "5",
+        "f":                 "geojson",
+    }
     try:
-        resp = requests.get(USACE_API_URL, params=params, timeout=REQUEST_TIMEOUT)
+        resp = requests.get(NLD_SYSTEM_ROUTES_URL, params=params, timeout=REQUEST_TIMEOUT)
         resp.raise_for_status()
     except requests.exceptions.Timeout:
         raise USACEFetchError(
@@ -222,26 +286,35 @@ def parse_usace_features(data) -> list[dict]:
 
             raw_name = str(_get_prop(
                 props,
-                "name", "segmentName", "LEVEE_NAME", "NAME",
+                "name", "segmentName", "LEVEE_NAME", "NAME", "SYSTEM_NAME",
                 default="Unknown Segment",
             ))
-            system_id = str(_get_prop(
+            system_id = _get_prop(
                 props,
                 "systemId", "system_id", "SYSTEM_ID",
                 default=str(feat.get("id", "")),
-            ))
+            )
+            if isinstance(system_id, float) and system_id.is_integer():
+                system_id = int(system_id)
+            system_id = str(system_id)
             raw_status = str(_get_prop(
                 props,
                 "leveeStatus", "status", "accreditation_status",
                 "ACCREDITATION_STATUS", "LEVEE_STATUS",
+                "FEMA_ACCREDITATION_RATING",
                 default="",
             ))
+            # NLD gives crest height above ground (ft), not a datum elevation.
+            # Zero in AVERAGE_HEIGHT means "not reported".
             design_elev_raw = _get_prop(
                 props,
                 "designElevationFt", "design_elevation_ft",
                 "DESIGN_ELEVATION", "designElevation",
                 default=None,
             )
+            if design_elev_raw is None:
+                avg = props.get("AVERAGE_HEIGHT")
+                design_elev_raw = avg if avg else props.get("MAX_HEIGHT")
             design_elev = float(design_elev_raw) if design_elev_raw is not None else 0.0
 
             inspection_date = str(_get_prop(
@@ -251,20 +324,31 @@ def parse_usace_features(data) -> list[dict]:
                 default="",
             ))
 
-            midLon, midLat = _segment_midpoint(geometry)
-            parish = map_to_parish(midLon, midLat)
             status = map_usace_status(raw_status)
 
-            segments.append({
-                "segmentId":          str(uuid.uuid4()),
-                "segmentName":        raw_name,
-                "systemId":           system_id,
-                "parishId":           parish,
-                "designElevationFt":  design_elev,
-                "status":             status,
-                "lastInspectionDate": inspection_date,
-                "geometryJson":       json.dumps(geometry) if geometry else "",
-            })
+            # NLD names the parishes a system spans; a system spanning several
+            # metro parishes counts once in each. Otherwise use the midpoint.
+            if "COUNTIES" in props:
+                parishes = parishes_from_counties(
+                    props.get("COUNTIES"), props.get("STATES", "Louisiana")
+                )
+                if not parishes:
+                    continue
+            else:
+                midLon, midLat = _segment_midpoint(geometry)
+                parishes = [map_to_parish(midLon, midLat)]
+
+            for parish in parishes:
+                segments.append({
+                    "segmentId":          str(uuid.uuid4()),
+                    "segmentName":        raw_name,
+                    "systemId":           system_id,
+                    "parishId":           parish,
+                    "designElevationFt":  design_elev,
+                    "status":             status,
+                    "lastInspectionDate": inspection_date,
+                    "geometryJson":       json.dumps(geometry) if geometry else "",
+                })
         except Exception as exc:
             print(f"WARNING: Skipping malformed USACE feature: {exc}", file=sys.stderr)
 
