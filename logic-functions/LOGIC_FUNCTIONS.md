@@ -125,10 +125,11 @@ A parish with intact levees (`leveeVuln ≈ 0`) will see no compounding
 amplification even in the 90-day window — structurally sound infrastructure
 recovers quickly in this model.
 
-**Historical validation**: Laura (Aug 27, 2020) → Delta (Oct 9, 2020) = 43
+**Historical illustration**: Laura (Aug 27, 2020) → Delta (Oct 9, 2020) = 43
 days. With `baselineVuln=0.5` and `surgeProb=0.8`, the model yields
-`riskMultiplier ≈ 1.30×` — consistent with post-Delta damage assessments
-showing ~25–35% additional structural vulnerability from the compounded events.
+`riskMultiplier ≈ 1.30×`. This is a modeling assumption: no published
+assessment quantifying the Laura–Delta compounding has been found to
+validate the 1.30× figure.
 
 ---
 
@@ -177,10 +178,11 @@ range relevant to this geography, IPET data shows the linear approximation
 holds within ±20% for planning purposes, and it avoids the false precision of
 a polynomial fit to a single historical event.
 
-**`RESCUES_PER_SWIFT_WATER_TEAM = 2250`**: Derived from the 2005 after-action
-record (~60 rescue teams × 2,250 confirmed rescues each over 72 hours). This
-constant converts projectedRescues directly into a tangible deployment request
-— the most operationally actionable output of the benchmark.
+**`RESCUES_PER_SWIFT_WATER_TEAM = 2250`**: A planning assumption that converts
+projectedRescues into a deployment request. It is not taken from the 2005
+after-action record: read as ~60 teams, it implies ~135,000 rescues, more than
+twice GAO's estimate of 60,000 people stranded (GAO-06-903). Recalibrate
+before relying on team counts.
 
 **`isKatrinaLevelEvent` threshold at 90%**: A 10% buffer below the Katrina
 peak triggers the maximum-mobilisation flag. This accounts for NHC cone
@@ -188,9 +190,11 @@ forecast uncertainty (typically ±15% in surge peak at 48-hour lead time) and
 ensures that a Katrina-equivalent event is never missed because the model ran
 slightly cool.
 
-**StBernard surge (25 ft)**: The highest in the dataset because the MRGO
-shipping channel acted as a funnel, directing Katrina's surge directly into
-the Lower Ninth Ward. Any storm making landfall east of the current Lake Borgne
+**StBernard surge (25 ft)**: The highest in the dataset. Treat it as an upper
+bound to be checked: NWS reports 10–20 ft surge along the southeast Louisiana
+coast, and one engineering study computed up to 18 ft along the MRGO next to
+the St. Bernard levee. Whether the MRGO meaningfully amplified the surge is
+disputed among modelers (see docs/FACT_CHECK.md). Any storm making landfall east of the current Lake Borgne
 Surge Barrier will show StBernard as the most exposed parish — this is the
 parish where the `isKatrinaLevelEvent` flag is most likely to trigger.
 

@@ -8,9 +8,10 @@
  * (a simplifying assumption grounded in the IPET finding that flood depth was
  * the dominant predictor of trapped-survivor density in the 2005 response).
  *
- * RESCUES_PER_SWIFT_WATER_TEAM = 2250 is derived from the Corps of Engineers
- * after-action record: ~60 USCG/Guard teams × 2250 rescues each ≈ 135,000
- * rescues over 72 hours in the 2005 metro response.
+ * RESCUES_PER_SWIFT_WATER_TEAM = 2250 is a planning assumption, not a figure
+ * from the 2005 after-action record. Read as ~60 teams it implies ~135,000
+ * rescues, more than twice GAO's estimate of 60,000 people stranded
+ * (GAO-06-903). Recalibrate before relying on team counts.
  *
  * isKatrinaLevelEvent: current surge ≥ 90% of Katrina peak for that parish.
  * The 10% buffer prevents false negatives from forecast uncertainty bands.

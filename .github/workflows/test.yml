@@ -21,16 +21,17 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+          cache-dependency-path: pipelines/requirements.txt
 
       - name: Install dependencies
-        run: pip install requests shapely
+        run: pip install -r pipelines/requirements.txt
 
       - name: Run pipeline tests
         run: pytest pipelines/tests/ -v --tb=short
 
-  # ── TypeScript type check ──────────────────────────────────────────────────
+  # ── TypeScript type check + tests ──────────────────────────────────────────────────
   typescript-typecheck:
-    name: TypeScript Type Check
+    name: TypeScript Type Check and Tests
     runs-on: ubuntu-latest
 
     steps:
@@ -51,3 +52,7 @@ jobs:
       - name: TypeScript type check (tsc --noEmit)
         working-directory: logic-functions
         run: npx tsc --noEmit
+
+      - name: Run logic function tests (jest)
+        working-directory: logic-functions
+        run: npm test

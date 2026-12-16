@@ -23,6 +23,9 @@ from army_corps_levee import (
     map_usace_status,
     parse_usace_features,
     run_pipeline,
+    parishes_from_counties,
+    fetch_usace_response,
+    NLD_SYSTEM_ROUTES_URL,
 )
 
 
@@ -386,6 +389,63 @@ class TestRunPipeline(unittest.TestCase):
             run_pipeline(StringIO(), StringIO())
         captured.seek(0)
         self.assertIn("WARNING", captured.read())
+
+
+# ── Test: real National Levee Database fields (snapshot 2026-12-16) ──────────
+
+NLD_FIXTURE = (
+    __import__("pathlib").Path(__file__).parent
+    / "fixtures" / "nld_system_routes_metro_2026-12-16.json"
+)
+
+
+class TestNationalLeveeDatabase(unittest.TestCase):
+
+    def setUp(self):
+        self.data = json.loads(NLD_FIXTURE.read_text())
+
+    def test_fema_ratings_map_to_ontology_status(self):
+        self.assertEqual(map_usace_status("Accredited Levee System"), "Intact")
+        self.assertEqual(
+            map_usace_status("Provisionally Accredited Levee (PAL) System"), "Intact"
+        )
+        self.assertEqual(map_usace_status("Non-Accredited Levee System"), "Compromised")
+
+    def test_counties_field_maps_to_metro_parishes(self):
+        self.assertEqual(
+            parishes_from_counties("Jefferson, Orleans, Plaquemines, St. Charles"),
+            ["Jefferson", "Orleans", "Plaquemines"],
+        )
+
+    def test_county_outside_louisiana_is_ignored(self):
+        self.assertEqual(parishes_from_counties("Jefferson, Lincoln", "Arkansas"), [])
+
+    def test_snapshot_counts_systems_per_parish(self):
+        rows = {r["parishName"]: r for r in compute_vulnerability_scores(
+            parse_usace_features(self.data))}
+        self.assertEqual(rows["Jefferson"]["totalSegments"], 9)
+        self.assertEqual(rows["Jefferson"]["nonIntactSegments"], 6)
+        self.assertEqual(rows["Plaquemines"]["nonIntactSegments"], 7)
+        self.assertEqual(rows["Orleans"]["leveeVulnerabilityScore"], 0.2)
+
+    def test_height_uses_average_then_maximum(self):
+        segs = parse_usace_features(self.data)
+        east_bank = next(s for s in segs if s["segmentName"] == "New Orleans East Bank")
+        self.assertEqual(east_bank["designElevationFt"], 26.0)
+
+    def test_multi_parish_system_counted_in_each_parish(self):
+        segs = parse_usace_features(self.data)
+        parishes = {s["parishId"] for s in segs if s["segmentName"] == "New Orleans East Bank"}
+        self.assertEqual(parishes, {"Jefferson", "Orleans", "Plaquemines", "StBernard"})
+
+    @patch("army_corps_levee.requests.get")
+    def test_fetch_queries_nld_layer_as_geojson(self, mock_get):
+        mock_get.return_value.json.return_value = {"features": []}
+        fetch_usace_response()
+        args, kwargs = mock_get.call_args
+        self.assertEqual(args[0], NLD_SYSTEM_ROUTES_URL)
+        self.assertEqual(kwargs["params"]["f"], "geojson")
+        self.assertIn("FEMA_ACCREDITATION_RATING", kwargs["params"]["outFields"])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,370 @@
+{
+ "_source": "NLD2_PUBLIC_v1 System_Routes (layer 14), Esri federal copy of USACE NLD2_PUBLIC. Attributes recorded 2026-12-16 from a query for Louisiana systems naming Orleans, Jefferson, St. Bernard, Plaquemines or St. Tammany. Geometry omitted; one multi-state system (AR-LA MS River, matched via an Arkansas 'Jefferson' county) left out.",
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "SYSTEM_NAME": "Lake Pontchartrain Segment",
+    "STATES": "Louisiana",
+    "COUNTIES": "Jefferson",
+    "FEMA_ACCREDITATION_RATING": "Accredited Levee System",
+    "OVERTOPPING_ACE": null,
+    "MAX_HEIGHT": null,
+    "AVERAGE_HEIGHT": 0,
+    "SYSTEM_IS_USACE": null
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "SYSTEM_NAME": "Wood Lake Levee",
+    "STATES": "Louisiana",
+    "COUNTIES": "St. Bernard",
+    "FEMA_ACCREDITATION_RATING": "Non-Accredited Levee System",
+    "OVERTOPPING_ACE": "Unknown",
+    "MAX_HEIGHT": null,
+    "AVERAGE_HEIGHT": 0,
+    "SYSTEM_IS_USACE": null
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "SYSTEM_NAME": "Alluvial City Levee",
+    "STATES": "Louisiana",
+    "COUNTIES": "St. Bernard",
+    "FEMA_ACCREDITATION_RATING": "Non-Accredited Levee System",
+    "OVERTOPPING_ACE": "Unknown",
+    "MAX_HEIGHT": null,
+    "AVERAGE_HEIGHT": 0,
+    "SYSTEM_IS_USACE": null
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "SYSTEM_NAME": "Lafitte Area Levee 10",
+    "STATES": "Louisiana",
+    "COUNTIES": "Jefferson",
+    "FEMA_ACCREDITATION_RATING": "Non-Accredited Levee System",
+    "OVERTOPPING_ACE": "Unknown",
+    "MAX_HEIGHT": null,
+    "AVERAGE_HEIGHT": 0,
+    "SYSTEM_IS_USACE": null
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "SYSTEM_NAME": "Delacroix Levee",
+    "STATES": "Louisiana",
+    "COUNTIES": "St. Bernard",
+    "FEMA_ACCREDITATION_RATING": "Non-Accredited Levee System",
+    "OVERTOPPING_ACE": null,
+    "MAX_HEIGHT": null,
+    "AVERAGE_HEIGHT": 0,
+    "SYSTEM_IS_USACE": null
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "SYSTEM_NAME": "Jean Lafitte Northeast System",
+    "STATES": "Louisiana",
+    "COUNTIES": "Jefferson",
+    "FEMA_ACCREDITATION_RATING": "Non-Accredited Levee System",
+    "OVERTOPPING_ACE": "Unknown",
+    "MAX_HEIGHT": null,
+    "AVERAGE_HEIGHT": 0,
+    "SYSTEM_IS_USACE": null
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "SYSTEM_NAME": "Fort Jackson Protection System",
+    "STATES": "Louisiana",
+    "COUNTIES": "Plaquemines",
+    "FEMA_ACCREDITATION_RATING": "Non-Accredited Levee System",
+    "OVERTOPPING_ACE": "Unknown",
+    "MAX_HEIGHT": null,
+    "AVERAGE_HEIGHT": 0,
+    "SYSTEM_IS_USACE": null
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "SYSTEM_NAME": "MISSISSIPPI RIVER (Plaquemines-1 Left side)",
+    "STATES": "Louisiana",
+    "COUNTIES": "Plaquemines",
+    "FEMA_ACCREDITATION_RATING": "Non-Accredited Levee System",
+    "OVERTOPPING_ACE": ".0002",
+    "MAX_HEIGHT": null,
+    "AVERAGE_HEIGHT": 0,
+    "SYSTEM_IS_USACE": null
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "SYSTEM_NAME": "Kingspoint Ring Levees",
+    "STATES": "Louisiana",
+    "COUNTIES": "St. Tammany",
+    "FEMA_ACCREDITATION_RATING": "Accredited Levee System",
+    "OVERTOPPING_ACE": null,
+    "MAX_HEIGHT": null,
+    "AVERAGE_HEIGHT": 0,
+    "SYSTEM_IS_USACE": null
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "SYSTEM_NAME": "Voters Road Levee",
+    "STATES": "Louisiana",
+    "COUNTIES": "St. Tammany",
+    "FEMA_ACCREDITATION_RATING": "Accredited Levee System",
+    "OVERTOPPING_ACE": null,
+    "MAX_HEIGHT": null,
+    "AVERAGE_HEIGHT": 0,
+    "SYSTEM_IS_USACE": null
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "SYSTEM_NAME": "Oak Harbor Ring Levee",
+    "STATES": "Louisiana",
+    "COUNTIES": "St. Tammany",
+    "FEMA_ACCREDITATION_RATING": "Accredited Levee System",
+    "OVERTOPPING_ACE": null,
+    "MAX_HEIGHT": null,
+    "AVERAGE_HEIGHT": 0,
+    "SYSTEM_IS_USACE": null
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "SYSTEM_NAME": "Oak Harbor Ring System",
+    "STATES": "Louisiana",
+    "COUNTIES": "St. Tammany",
+    "FEMA_ACCREDITATION_RATING": "Accredited Levee System",
+    "OVERTOPPING_ACE": "Unknown",
+    "MAX_HEIGHT": null,
+    "AVERAGE_HEIGHT": 0,
+    "SYSTEM_IS_USACE": null
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "SYSTEM_NAME": "Lafitte Area System",
+    "STATES": "Louisiana",
+    "COUNTIES": "Jefferson",
+    "FEMA_ACCREDITATION_RATING": "Non-Accredited Levee System",
+    "OVERTOPPING_ACE": null,
+    "MAX_HEIGHT": null,
+    "AVERAGE_HEIGHT": 0,
+    "SYSTEM_IS_USACE": null
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "SYSTEM_NAME": "West Return Segment",
+    "STATES": "Louisiana",
+    "COUNTIES": "Jefferson",
+    "FEMA_ACCREDITATION_RATING": "Non-Accredited Levee System",
+    "OVERTOPPING_ACE": null,
+    "MAX_HEIGHT": null,
+    "AVERAGE_HEIGHT": 0,
+    "SYSTEM_IS_USACE": null
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "SYSTEM_NAME": "New Orleans East Bank Forty Arpent Subarea",
+    "STATES": "Louisiana",
+    "COUNTIES": "Orleans, St. Bernard",
+    "FEMA_ACCREDITATION_RATING": "Provisionally Accredited Levee (PAL) System",
+    "OVERTOPPING_ACE": "Unknown",
+    "MAX_HEIGHT": null,
+    "AVERAGE_HEIGHT": 0,
+    "SYSTEM_IS_USACE": null
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "SYSTEM_NAME": "New Orleans East Bank Maxent Subarea",
+    "STATES": "Louisiana",
+    "COUNTIES": "Orleans",
+    "FEMA_ACCREDITATION_RATING": "Accredited Levee System",
+    "OVERTOPPING_ACE": ".005",
+    "MAX_HEIGHT": 2.7,
+    "AVERAGE_HEIGHT": 5.3500000000000005,
+    "SYSTEM_IS_USACE": null
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "SYSTEM_NAME": "New Orleans West Bank",
+    "STATES": "Louisiana",
+    "COUNTIES": "Jefferson, Orleans, Plaquemines, St. Charles",
+    "FEMA_ACCREDITATION_RATING": "Accredited Levee System",
+    "OVERTOPPING_ACE": ".005",
+    "MAX_HEIGHT": 18.968,
+    "AVERAGE_HEIGHT": 22.562,
+    "SYSTEM_IS_USACE": "Yes"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "SYSTEM_NAME": "Oakville to St. Jude Polder",
+    "STATES": "Louisiana",
+    "COUNTIES": "Plaquemines",
+    "FEMA_ACCREDITATION_RATING": "Non-Accredited Levee System",
+    "OVERTOPPING_ACE": ".05",
+    "MAX_HEIGHT": 13.3,
+    "AVERAGE_HEIGHT": 16.65,
+    "SYSTEM_IS_USACE": "Yes"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "SYSTEM_NAME": "Phoenix to Bohemia Polder",
+    "STATES": "Louisiana",
+    "COUNTIES": "Plaquemines",
+    "FEMA_ACCREDITATION_RATING": "Non-Accredited Levee System",
+    "OVERTOPPING_ACE": ".05",
+    "MAX_HEIGHT": 12,
+    "AVERAGE_HEIGHT": 15.5,
+    "SYSTEM_IS_USACE": "Yes"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "SYSTEM_NAME": "Caernarvon to Phoenix Polder",
+    "STATES": "Louisiana",
+    "COUNTIES": "Plaquemines",
+    "FEMA_ACCREDITATION_RATING": "Non-Accredited Levee System",
+    "OVERTOPPING_ACE": ".02",
+    "MAX_HEIGHT": 25,
+    "AVERAGE_HEIGHT": 19.8,
+    "SYSTEM_IS_USACE": "Yes"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "SYSTEM_NAME": "Old Jackson Levee",
+    "STATES": "Louisiana",
+    "COUNTIES": "St. Bernard",
+    "FEMA_ACCREDITATION_RATING": "Provisionally Accredited Levee (PAL) System",
+    "OVERTOPPING_ACE": "Unknown",
+    "MAX_HEIGHT": null,
+    "AVERAGE_HEIGHT": 0,
+    "SYSTEM_IS_USACE": null
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "SYSTEM_NAME": "Jean Lafitte Fisherman Blvd North System",
+    "STATES": "Louisiana",
+    "COUNTIES": "Jefferson",
+    "FEMA_ACCREDITATION_RATING": "Non-Accredited Levee System",
+    "OVERTOPPING_ACE": ".05",
+    "MAX_HEIGHT": null,
+    "AVERAGE_HEIGHT": 0,
+    "SYSTEM_IS_USACE": null
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "SYSTEM_NAME": "South Slidell at Yester Oaks",
+    "STATES": "Louisiana",
+    "COUNTIES": "St. Tammany",
+    "FEMA_ACCREDITATION_RATING": "Non-Accredited Levee System",
+    "OVERTOPPING_ACE": ".0002",
+    "MAX_HEIGHT": null,
+    "AVERAGE_HEIGHT": 0,
+    "SYSTEM_IS_USACE": null
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "SYSTEM_NAME": "Donner Canal West Bank Sub System",
+    "STATES": "Louisiana",
+    "COUNTIES": "Jefferson, Orleans, Plaquemines",
+    "FEMA_ACCREDITATION_RATING": "Non-Accredited Levee System",
+    "OVERTOPPING_ACE": "Unknown",
+    "MAX_HEIGHT": null,
+    "AVERAGE_HEIGHT": 0,
+    "SYSTEM_IS_USACE": null
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "SYSTEM_NAME": "New Orleans East Bank",
+    "STATES": "Louisiana",
+    "COUNTIES": "Jefferson, Orleans, Plaquemines, St. Bernard, St. Charles",
+    "FEMA_ACCREDITATION_RATING": "Accredited Levee System",
+    "OVERTOPPING_ACE": ".001",
+    "MAX_HEIGHT": 23,
+    "AVERAGE_HEIGHT": 26,
+    "SYSTEM_IS_USACE": "Yes"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "SYSTEM_NAME": "St. Jude to Venice Polder",
+    "STATES": "Louisiana",
+    "COUNTIES": "Plaquemines",
+    "FEMA_ACCREDITATION_RATING": "Non-Accredited Levee System",
+    "OVERTOPPING_ACE": ".02",
+    "MAX_HEIGHT": 7,
+    "AVERAGE_HEIGHT": 14.85,
+    "SYSTEM_IS_USACE": "Yes"
+   }
+  }
+ ]
+}
